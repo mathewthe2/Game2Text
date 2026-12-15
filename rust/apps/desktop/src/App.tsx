@@ -42,7 +42,6 @@ export default function App() {
     let unlistenFrame: (() => void) | undefined;
     let unlistenError: (() => void) | undefined;
     let unlistenStopped: (() => void) | undefined;
-    let unlistenWarning: (() => void) | undefined;
     let mounted = true;
 
     async function initialize() {
@@ -60,9 +59,6 @@ export default function App() {
       unlistenStopped = await listen("screen-share-stopped", () => {
         if (mounted) setSharing(false);
       });
-      unlistenWarning = await listen<string>("screen-capture-warning", (event) => {
-        if (mounted) setMessage(event.payload);
-      });
     }
 
     void initialize();
@@ -71,7 +67,6 @@ export default function App() {
       unlistenFrame?.();
       unlistenError?.();
       unlistenStopped?.();
-      unlistenWarning?.();
       void invoke("stop_screen_share").catch(() => undefined);
     };
   }, []);
@@ -137,9 +132,9 @@ export default function App() {
         setSharing(false);
         setMessage("Capture stopped.");
       } else if (targetType === "window" && windowId !== null) {
-        await invoke("start_window_share", { windowId });
+        const captureStatus = await invoke<string>("start_window_share", { windowId });
         setSharing(true);
-        setMessage("Live application-window preview is running (Windows Graphics Capture).");
+        setMessage(captureStatus);
       } else if (targetType === "display" && monitorId !== null) {
         await invoke("start_screen_share", { monitorId });
         setSharing(true);

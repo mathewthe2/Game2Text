@@ -134,7 +134,7 @@ export default function App() {
       } else if (targetType === "window" && windowId !== null) {
         await invoke("start_window_share", { windowId });
         setSharing(true);
-        setMessage("Live application-window preview is running (approximately 4 FPS).");
+        setMessage("Live application-window preview is running (Windows Graphics Capture; frames arrive when the source updates).");
       } else if (targetType === "display" && monitorId !== null) {
         await invoke("start_screen_share", { monitorId });
         setSharing(true);
@@ -237,7 +237,7 @@ export default function App() {
             {busy ? "Testing…" : "Test Rust backend"}
           </button>
         </div>
-        <p className="footnote">Capture stays on this machine. Frames are sent from Rust to the React window as JPEG images; no screen data is uploaded. This prototype captures top-level windows and displays. Individual browser tabs are not separate native windows and are not selectable yet.</p>
+        <p className="footnote">Capture stays on this machine. Frames are captured locally and sent from Rust to the React window as JPEG previews; no screen data is uploaded. Windows application-window sharing uses event-driven Windows Graphics Capture, while display sharing still uses the polling prototype. Individual browser tabs are not separate native windows and are not selectable yet.</p>
       </section>
     </main>
   );

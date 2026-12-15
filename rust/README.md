@@ -8,10 +8,14 @@ The desktop shell now includes a Windows-first capture prototype:
 
 - Enumerate connected monitors and select one.
 - Enumerate visible, non-minimized top-level application windows and select one by app name/title.
-- Capture a still screenshot or start/stop a live preview for either source (about 4 frames per second).
+- Capture a still screenshot for either source.
+- Live application-window sharing uses Windows Graphics Capture (WGC), receiving frames from Windows when the source updates rather than polling GDI. The preview is downscaled to a maximum width of 1280 pixels before JPEG encoding to reduce UI/event overhead.
+- Live display sharing still uses the original approximately 4 FPS XCap polling prototype.
 - Capture is performed locally by Rust and JPEG frames are emitted to the React UI. No screen data is uploaded.
 
-Window capture currently uses XCap's Windows window-capture backend. It captures a top-level window, not an individual Chrome tab. Browser tab capture requires a separate browser-mediated flow (such as `getDisplayMedia`) and is not included in this native-window prototype. Some hardware-accelerated or protected windows may require a Windows Graphics Capture backend; the OBS Windows capture plugin is the reference for a later WGC/BitBlt fallback.
+Live application-window capture now uses the Windows Graphics Capture API through the `windows-capture` crate. XCap remains responsible for enumerating windows and taking still screenshots. The WGC session is created once per selected window and delivers frames through an event callback; there is no per-frame window enumeration or fixed 250 ms sleep. The preview is resized to at most 1280 pixels wide and encoded as JPEG before being sent to React. This reduces work and prevents the old 4 FPS polling loop from making window previews fall behind.
+
+This remains a preview pipeline, not a zero-copy OCR pipeline: WGC frames are read back from the GPU, JPEG-encoded, and sent through Tauri events. If profiling still shows lag, the next optimization is a native shared-memory/texture handoff or a low-latency video stream rather than sending base64 JPEG data URLs. The current implementation captures top-level native windows, not individual Chrome tabs. Tab capture requires a separate browser-mediated flow (such as `getDisplayMedia`).
 
 OCR, region selection, Textractor, dictionaries, translation, Anki, and legacy configuration migration are not implemented yet.
 
@@ -37,7 +41,7 @@ npm install
 npm run tauri dev
 ```
 
-Choose **Application window** to select a visible app window (for example, a game or Chrome window), or choose **Entire display** to capture a monitor. **Capture still** takes one screenshot. **Start capture** continuously updates the preview; click **Stop capture** to stop. The initial preview is capped at approximately 4 FPS to keep CPU and event traffic modest. Use **Refresh** after opening or closing windows.
+Choose **Application window** to select a visible app window (for example, a game or Chrome window), or choose **Entire display** to capture a monitor. **Capture still** takes one screenshot. **Start capture** continuously updates the preview; click **Stop capture** to stop. Window previews use event-driven WGC updates (the OS/source determines the actual frame rate); display previews remain capped at approximately 4 FPS. Use **Refresh** after opening or closing windows.
 
 The first run downloads and compiles Rust dependencies, so it can take a few minutes. Stop the app with `Ctrl+C`.
 

@@ -1,0 +1,41 @@
+:root {
+  font-family: Inter, "Segoe UI", sans-serif;
+  color: #202124;
+  background: #f3f4f6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, select { border: 0; border-radius: 6px; padding: 11px 14px; font: inherit; }
+button { color: #fff; background: #3f51b5; font-weight: 600; cursor: pointer; }
+button:hover:not(:disabled) { background: #35469f; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+button.secondary { color: #303f9f; background: #e8eaf6; }
+button.secondary:hover:not(:disabled) { background: #dce0f2; }
+select { min-width: 0; flex: 1; border: 1px solid #d9dce4; background: #fff; color: #202124; }
+.app-shell { display: grid; min-height: 100vh; place-items: center; padding: 28px; }
+.panel {
+  width: min(100%, 900px); padding: 30px; border: 1px solid #e0e2e7;
+  border-radius: 12px; background: #fff; box-shadow: 0 12px 36px rgb(25 35 55 / 8%);
+}
+.eyebrow { color: #5c6bc0; font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+h1 { margin: 12px 0; font-size: 32px; }
+.intro { color: #5f6368; line-height: 1.6; }
+.status { display: flex; align-items: flex-start; gap: 10px; margin: 20px 0; padding: 12px 14px; border-radius: 8px; background: #f5f6fa; color: #3c4043; line-height: 1.5; }
+.status-dot { flex: 0 0 9px; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: #43a047; }
+.capture-controls { margin: 18px 0; }
+.capture-controls label { display: block; margin-bottom: 7px; color: #5f6368; font-size: 13px; font-weight: 600; }
+.control-row { display: flex; gap: 10px; }
+.control-row.actions { margin-top: 10px; }
+.preview { display: grid; min-height: 220px; max-height: 520px; overflow: hidden; place-items: center; border: 1px solid #dfe1e5; border-radius: 8px; background: #17191f; }
+.preview img { display: block; width: 100%; max-height: 520px; object-fit: contain; }
+.preview-placeholder { padding: 60px 16px; color: #b8bdc8; text-align: center; }
+.frame-info { margin: 7px 0 0; color: #80868b; font-size: 12px; text-align: right; }
+.backend-test { margin-top: 18px; }
+.footnote { margin: 18px 0 0; color: #80868b; font-size: 12px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .app-shell { padding: 12px; }
+  .panel { padding: 18px; }
+  .control-row.actions { flex-wrap: wrap; }
+}

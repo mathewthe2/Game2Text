@@ -323,7 +323,7 @@ fn start_window_share(
             MinimumUpdateIntervalSettings::Custom(Duration::from_millis(16)),
             DirtyRegionSettings::Default,
             ColorFormat::Rgba8,
-            (app, Arc::clone(&state.running)),
+            (app.clone(), Arc::clone(&state.running)),
         );
 
         match WgcWindowCapture::start_free_threaded(settings) {
@@ -336,7 +336,14 @@ fn start_window_share(
             }
             Err(error) => {
                 state.running.store(false, Ordering::Release);
-                Err(format!("Could not start Windows Graphics Capture: {error}"))
+                let warning = format!(
+                    "Windows Graphics Capture could not start ({error}); falling back to slower XCap window capture."
+                );
+                let _ = app.emit("screen-capture-warning", warning);
+                start_capture_loop(app, state, move || {
+                    let window = window_by_id(window_id)?;
+                    encode_window_frame(&window)
+                })
             }
         }
     }

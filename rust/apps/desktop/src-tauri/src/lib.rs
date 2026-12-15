@@ -15,6 +15,7 @@ use xcap::{
     image::{imageops::FilterType, DynamicImage, ImageFormat, RgbaImage},
     Monitor, Window,
 };
+#[cfg(windows)]
 use windows_capture::{
     capture::{CaptureControl, Context, GraphicsCaptureApiHandler},
     frame::Frame,
@@ -30,6 +31,7 @@ type CaptureError = Box<dyn std::error::Error + Send + Sync>;
 
 struct CaptureState {
     running: Arc<AtomicBool>,
+    #[cfg(windows)]
     window_control: Mutex<Option<CaptureControl<WgcWindowCapture, CaptureError>>>,
 }
 
@@ -37,6 +39,7 @@ impl Default for CaptureState {
     fn default() -> Self {
         Self {
             running: Arc::new(AtomicBool::new(false)),
+            #[cfg(windows)]
             window_control: Mutex::new(None),
         }
     }
@@ -76,6 +79,7 @@ struct WgcWindowCapture {
     scratch: Vec<u8>,
 }
 
+#[cfg(windows)]
 impl GraphicsCaptureApiHandler for WgcWindowCapture {
     type Flags = (AppHandle, Arc<AtomicBool>);
     type Error = CaptureError;
@@ -284,43 +288,66 @@ fn start_window_share(
     state: State<'_, CaptureState>,
     window_id: u32,
 ) -> Result<(), String> {
-    // XCap exposes the native HWND as a u32 identifier on Windows. Resolve it once
-    // and keep the resulting WGC capture item/session for the entire share.
-    let target = window_by_id(window_id)?;
-    let wgc_window = WgcWindow::from_raw_hwnd(window_id as usize as *mut std::ffi::c_void);
-    if !wgc_window.is_valid() {
-        return Err(format!("Window {window_id} is no longer a valid capture target"));
+    #[cfg(windows)]
+    {
+        // XCap exposes the native HWND as a u32 identifier on Windows. Resolve the
+        // target once, then keep a WGC session alive instead of re-enumerating and
+        // recapturing the window for every frame.
+        let target = window_by_id(window_id)?;
+        let wgc_window = WgcWindow::from_raw_hwnd(window_id as usize as *mut std::ffi::c_void);
+        if !wgc_window.is_valid() {
+            return Err(format!("Window {window_id} is no longer a valid capture target"));
+        }
+        drop(target);
+
+        state
+            .running
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| "A screen share is already running".to_string())?;
+
+        // Reap a previous session if its source closed or capture failed.
+        if let Some(previous) = state
+            .window_control
+            .lock()
+            .map_err(|_| "Capture control lock was poisoned".to_string())?
+            .take()
+        {
+            let _ = previous.stop();
+        }
+
+        let settings = Settings::new(
+            wgc_window,
+            CursorCaptureSettings::Default,
+            DrawBorderSettings::Default,
+            SecondaryWindowSettings::Default,
+            MinimumUpdateIntervalSettings::Custom(Duration::from_millis(16)),
+            DirtyRegionSettings::Default,
+            ColorFormat::Rgba8,
+            (app, Arc::clone(&state.running)),
+        );
+
+        match WgcWindowCapture::start_free_threaded(settings) {
+            Ok(control) => {
+                *state
+                    .window_control
+                    .lock()
+                    .map_err(|_| "Capture control lock was poisoned".to_string())? = Some(control);
+                Ok(())
+            }
+            Err(error) => {
+                state.running.store(false, Ordering::Release);
+                Err(format!("Could not start Windows Graphics Capture: {error}"))
+            }
+        }
     }
-    drop(target);
 
-    state
-        .running
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .map_err(|_| "A screen share is already running".to_string())?;
-
-    let settings = Settings::new(
-        wgc_window,
-        CursorCaptureSettings::Default,
-        DrawBorderSettings::Default,
-        SecondaryWindowSettings::Default,
-        MinimumUpdateIntervalSettings::Custom(Duration::from_millis(16)),
-        DirtyRegionSettings::Default,
-        ColorFormat::Rgba8,
-        (app, Arc::clone(&state.running)),
-    );
-
-    match WgcWindowCapture::start_free_threaded(settings) {
-        Ok(control) => {
-            *state
-                .window_control
-                .lock()
-                .map_err(|_| "Capture control lock was poisoned".to_string())? = Some(control);
-            Ok(())
-        }
-        Err(error) => {
-            state.running.store(false, Ordering::Release);
-            Err(format!("Could not start Windows Graphics Capture: {error}"))
-        }
+    #[cfg(not(windows))]
+    {
+        let _ = window_by_id(window_id)?;
+        start_capture_loop(app, state, move || {
+            let window = window_by_id(window_id)?;
+            encode_window_frame(&window)
+        })
     }
 }
 
@@ -363,13 +390,14 @@ where
 #[tauri::command]
 fn stop_screen_share(state: State<'_, CaptureState>) -> Result<(), String> {
     state.running.store(false, Ordering::Release);
-    let control = state
+
+    #[cfg(windows)]
+    if let Some(control) = state
         .window_control
         .lock()
         .map_err(|_| "Capture control lock was poisoned".to_string())?
-        .take();
-
-    if let Some(control) = control {
+        .take()
+    {
         control
             .stop()
             .map_err(|error| format!("Could not stop Windows Graphics Capture: {error}"))?;

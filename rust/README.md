@@ -78,6 +78,7 @@ rust/
       Cargo.toml
       build.rs
       tauri.conf.json
+      icons/icon.ico     # Windows executable/resource icon
       capabilities/
       src/               # Rust desktop entry point and commands
 ```

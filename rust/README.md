@@ -13,7 +13,7 @@ The desktop shell now includes a Windows-first capture prototype:
 - Live display sharing still uses the original approximately 4 FPS XCap polling prototype.
 - Capture is performed locally by Rust and JPEG frames are emitted to the React UI. No screen data is uploaded.
 
-Live application-window capture now uses the Windows Graphics Capture API through the `windows-capture` crate. XCap remains responsible for enumerating windows and taking still screenshots. The WGC session is created once per selected window and delivers frames through an event callback; there is no per-frame window enumeration or fixed 250 ms sleep. The preview is resized to at most 1280 pixels wide and encoded as JPEG before being sent to React. This reduces work and prevents the old 4 FPS polling loop from making window previews fall behind.
+Live application-window capture now uses the Windows Graphics Capture API through the `windows-capture` crate. XCap remains responsible for enumerating windows and taking still screenshots. The WGC session is created once per selected window and delivers frames through an event callback; there is no per-frame window enumeration or fixed 250 ms sleep. The preview is resized to at most 1280 pixels wide and encoded as JPEG before being sent to React. WGC requests a minimum 33 ms interval (roughly 30 FPS maximum); the actual rate follows source/OS updates. If WGC cannot initialize, the app falls back to the slower XCap polling path.
 
 This remains a preview pipeline, not a zero-copy OCR pipeline: WGC frames are read back from the GPU, JPEG-encoded, and sent through Tauri events. If profiling still shows lag, the next optimization is a native shared-memory/texture handoff or a low-latency video stream rather than sending base64 JPEG data URLs. The current implementation captures top-level native windows, not individual Chrome tabs. Tab capture requires a separate browser-mediated flow (such as `getDisplayMedia`).
 
@@ -41,7 +41,7 @@ npm install
 npm run tauri dev
 ```
 
-Choose **Application window** to select a visible app window (for example, a game or Chrome window), or choose **Entire display** to capture a monitor. **Capture still** takes one screenshot. **Start capture** continuously updates the preview; click **Stop capture** to stop. Window previews use event-driven WGC updates (the OS/source determines the actual frame rate); display previews remain capped at approximately 4 FPS. Use **Refresh** after opening or closing windows.
+Choose **Application window** to select a visible app window (for example, a game or Chrome window), or choose **Entire display** to capture a monitor. **Capture still** takes one screenshot. **Start capture** continuously updates the preview; click **Stop capture** to stop. Window previews use event-driven WGC updates (requested at roughly 30 FPS maximum; the OS/source determines the actual frame rate); if WGC cannot initialize, window sharing falls back to XCap polling. Display previews remain capped at approximately 4 FPS. Use **Refresh** after opening or closing windows.
 
 The first run downloads and compiles Rust dependencies, so it can take a few minutes. Stop the app with `Ctrl+C`.
 

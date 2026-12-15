@@ -320,7 +320,7 @@ fn start_window_share(
             CursorCaptureSettings::Default,
             DrawBorderSettings::Default,
             SecondaryWindowSettings::Default,
-            MinimumUpdateIntervalSettings::Custom(Duration::from_millis(16)),
+            MinimumUpdateIntervalSettings::Custom(Duration::from_millis(33)),
             DirtyRegionSettings::Default,
             ColorFormat::Rgba8,
             (app.clone(), Arc::clone(&state.running)),

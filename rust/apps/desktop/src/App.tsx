@@ -2,12 +2,22 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+type CaptureTargetType = "window" | "display";
+
 type MonitorInfo = {
   id: number;
   name: string;
   width: number;
   height: number;
   primary: boolean;
+};
+
+type WindowInfo = {
+  id: number;
+  title: string;
+  appName: string;
+  width: number;
+  height: number;
 };
 
 type ScreenFrame = {
@@ -20,7 +30,10 @@ export default function App() {
   const [message, setMessage] = useState("The Rust backend is ready to be tested.");
   const [busy, setBusy] = useState(false);
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [windows, setWindows] = useState<WindowInfo[]>([]);
+  const [targetType, setTargetType] = useState<CaptureTargetType>("window");
   const [monitorId, setMonitorId] = useState<number | null>(null);
+  const [windowId, setWindowId] = useState<number | null>(null);
   const [frame, setFrame] = useState<ScreenFrame | null>(null);
   const [sharing, setSharing] = useState(false);
   const [captureBusy, setCaptureBusy] = useState(false);
@@ -32,16 +45,7 @@ export default function App() {
     let mounted = true;
 
     async function initialize() {
-      try {
-        const available = await invoke<MonitorInfo[]>("list_monitors");
-        if (mounted) {
-          setMonitors(available);
-          setMonitorId(available.find((monitor) => monitor.primary)?.id ?? available[0]?.id ?? null);
-          setMessage(available.length ? `Found ${available.length} display(s).` : "No displays found.");
-        }
-      } catch (error) {
-        if (mounted) setMessage(`Could not list displays: ${String(error)}`);
-      }
+      await Promise.all([refreshDisplays(true), refreshWindows(true)]);
 
       unlistenFrame = await listen<ScreenFrame>("screen-frame", (event) => {
         if (mounted) setFrame(event.payload);
@@ -67,6 +71,32 @@ export default function App() {
     };
   }, []);
 
+  async function refreshDisplays(initial = false) {
+    try {
+      const available = await invoke<MonitorInfo[]>("list_monitors");
+      setMonitors(available);
+      if (monitorId === null || !available.some((monitor) => monitor.id === monitorId)) {
+        setMonitorId(available.find((monitor) => monitor.primary)?.id ?? available[0]?.id ?? null);
+      }
+      if (!initial) setMessage(`Found ${available.length} display(s).`);
+    } catch (error) {
+      setMessage(`Could not list displays: ${String(error)}`);
+    }
+  }
+
+  async function refreshWindows(initial = false) {
+    try {
+      const available = await invoke<WindowInfo[]>("list_windows");
+      setWindows(available);
+      if (windowId === null || !available.some((window) => window.id === windowId)) {
+        setWindowId(available[0]?.id ?? null);
+      }
+      if (!initial) setMessage(`Found ${available.length} capturable window(s).`);
+    } catch (error) {
+      setMessage(`Could not list windows: ${String(error)}`);
+    }
+  }
+
   async function testBackend() {
     setBusy(true);
     try {
@@ -78,25 +108,16 @@ export default function App() {
     }
   }
 
-  async function refreshDisplays() {
-    try {
-      const available = await invoke<MonitorInfo[]>("list_monitors");
-      setMonitors(available);
-      if (monitorId === null || !available.some((monitor) => monitor.id === monitorId)) {
-        setMonitorId(available.find((monitor) => monitor.primary)?.id ?? available[0]?.id ?? null);
-      }
-      setMessage(`Found ${available.length} display(s).`);
-    } catch (error) {
-      setMessage(`Could not list displays: ${String(error)}`);
-    }
-  }
-
   async function takeScreenshot() {
-    if (monitorId === null) return;
     setCaptureBusy(true);
     try {
-      setFrame(await invoke<ScreenFrame>("capture_screenshot", { monitorId }));
-      setMessage("Captured a still frame from the selected display.");
+      const captured = targetType === "window"
+        ? windowId === null ? null : await invoke<ScreenFrame>("capture_window_screenshot", { windowId })
+        : monitorId === null ? null : await invoke<ScreenFrame>("capture_screenshot", { monitorId });
+      if (captured) {
+        setFrame(captured);
+        setMessage(targetType === "window" ? "Captured the selected application window." : "Captured the selected display.");
+      }
     } catch (error) {
       setMessage(`Screenshot failed: ${String(error)}`);
     } finally {
@@ -105,29 +126,34 @@ export default function App() {
   }
 
   async function toggleSharing() {
-    if (monitorId === null) return;
     try {
       if (sharing) {
         await invoke("stop_screen_share");
         setSharing(false);
-        setMessage("Screen sharing stopped.");
-      } else {
+        setMessage("Capture stopped.");
+      } else if (targetType === "window" && windowId !== null) {
+        await invoke("start_window_share", { windowId });
+        setSharing(true);
+        setMessage("Live application-window preview is running (approximately 4 FPS).");
+      } else if (targetType === "display" && monitorId !== null) {
         await invoke("start_screen_share", { monitorId });
         setSharing(true);
-        setMessage("Live screen preview is running (approximately 4 FPS).");
+        setMessage("Live display preview is running (approximately 4 FPS).");
       }
     } catch (error) {
-      setMessage(`Screen sharing failed: ${String(error)}`);
+      setMessage(`Capture failed: ${String(error)}`);
       setSharing(false);
     }
   }
+
+  const hasTarget = targetType === "window" ? windowId !== null : monitorId !== null;
 
   return (
     <main className="app-shell">
       <section className="panel">
         <div className="eyebrow">RUST REWRITE · WINDOWS FIRST</div>
         <h1>Game2Text</h1>
-        <p className="intro">Windows display capture prototype. Select a monitor, preview it live, or capture a still frame.</p>
+        <p className="intro">Capture an individual application window or an entire display. Window capture keeps other desktop windows out of the preview.</p>
 
         <div className="status" role="status" aria-live="polite">
           <span className="status-dot" />
@@ -135,29 +161,63 @@ export default function App() {
         </div>
 
         <div className="capture-controls">
-          <label htmlFor="display-select">Display</label>
+          <label htmlFor="capture-type">Capture source</label>
           <div className="control-row">
             <select
-              id="display-select"
-              value={monitorId ?? ""}
-              onChange={(event) => setMonitorId(event.target.value ? Number(event.target.value) : null)}
-              disabled={sharing || monitors.length === 0}
+              id="capture-type"
+              value={targetType}
+              onChange={(event) => setTargetType(event.target.value as CaptureTargetType)}
+              disabled={sharing}
             >
-              {monitors.map((monitor) => (
-                <option key={monitor.id} value={monitor.id}>
-                  {monitor.name}{monitor.primary ? " (Primary)" : ""} — {monitor.width}×{monitor.height}
-                </option>
-              ))}
+              <option value="window">Application window</option>
+              <option value="display">Entire display</option>
             </select>
-            <button type="button" className="secondary" onClick={refreshDisplays} disabled={sharing}>
+          </div>
+
+          <label htmlFor="target-select">{targetType === "window" ? "Application window" : "Display"}</label>
+          <div className="control-row">
+            {targetType === "window" ? (
+              <select
+                id="target-select"
+                value={windowId ?? ""}
+                onChange={(event) => setWindowId(event.target.value ? Number(event.target.value) : null)}
+                disabled={sharing || windows.length === 0}
+              >
+                {windows.map((window) => (
+                  <option key={window.id} value={window.id}>
+                    {window.appName ? `${window.appName} — ` : ""}{window.title} ({window.width}×{window.height})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                id="target-select"
+                value={monitorId ?? ""}
+                onChange={(event) => setMonitorId(event.target.value ? Number(event.target.value) : null)}
+                disabled={sharing || monitors.length === 0}
+              >
+                {monitors.map((monitor) => (
+                  <option key={monitor.id} value={monitor.id}>
+                    {monitor.name}{monitor.primary ? " (Primary)" : ""} — {monitor.width}×{monitor.height}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => targetType === "window" ? void refreshWindows() : void refreshDisplays()}
+              disabled={sharing}
+            >
               Refresh
             </button>
           </div>
+
           <div className="control-row actions">
-            <button type="button" onClick={toggleSharing} disabled={monitorId === null}>
-              {sharing ? "Stop screen share" : "Start screen share"}
+            <button type="button" onClick={toggleSharing} disabled={!hasTarget}>
+              {sharing ? "Stop capture" : "Start capture"}
             </button>
-            <button type="button" className="secondary" onClick={takeScreenshot} disabled={monitorId === null || captureBusy}>
+            <button type="button" className="secondary" onClick={takeScreenshot} disabled={!hasTarget || captureBusy}>
               {captureBusy ? "Capturing…" : "Capture still"}
             </button>
           </div>
@@ -165,9 +225,9 @@ export default function App() {
 
         <div className="preview" aria-label="Screen capture preview">
           {frame ? (
-            <img src={frame.dataUrl} alt="Captured display preview" />
+            <img src={frame.dataUrl} alt="Captured application or display preview" />
           ) : (
-            <div className="preview-placeholder">Screen preview will appear here</div>
+            <div className="preview-placeholder">Capture preview will appear here</div>
           )}
         </div>
         {frame && <p className="frame-info">{frame.width} × {frame.height} pixels</p>}
@@ -177,7 +237,7 @@ export default function App() {
             {busy ? "Testing…" : "Test Rust backend"}
           </button>
         </div>
-        <p className="footnote">Capture is local to this machine. The preview is sent from Rust to the React window as JPEG frames; no screen data is uploaded. This is a prototype, not a remote streaming service.</p>
+        <p className="footnote">Capture stays on this machine. Frames are sent from Rust to the React window as JPEG images; no screen data is uploaded. This prototype captures top-level windows and displays. Individual browser tabs are not separate native windows and are not selectable yet.</p>
       </section>
     </main>
   );

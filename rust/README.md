@@ -4,13 +4,16 @@ This folder contains the new Rust + Tauri + React implementation. It is intentio
 
 ## Current status
 
-The desktop shell now includes a Windows-first display capture prototype:
+The desktop shell now includes a Windows-first capture prototype:
+
 - Enumerate connected monitors and select one.
-- Capture a still screenshot.
-- Start/stop a live preview in the application window (about 4 frames per second).
+- Enumerate visible, non-minimized top-level application windows and select one by app name/title.
+- Capture a still screenshot or start/stop a live preview for either source (about 4 frames per second).
 - Capture is performed locally by Rust and JPEG frames are emitted to the React UI. No screen data is uploaded.
 
-OCR, game/window selection, region selection, Textractor, dictionaries, translation, Anki, and legacy configuration migration are not implemented yet. This prototype captures a full monitor, not an individual application window or a selectable rectangle.
+Window capture currently uses XCap's Windows window-capture backend. It captures a top-level window, not an individual Chrome tab. Browser tab capture requires a separate browser-mediated flow (such as `getDisplayMedia`) and is not included in this native-window prototype. Some hardware-accelerated or protected windows may require a Windows Graphics Capture backend; the OBS Windows capture plugin is the reference for a later WGC/BitBlt fallback.
+
+OCR, region selection, Textractor, dictionaries, translation, Anki, and legacy configuration migration are not implemented yet.
 
 ## Windows development prerequisites
 

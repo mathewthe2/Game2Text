@@ -28,7 +28,7 @@ struct MonitorInfo {
     primary: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ScreenFrame {
     data_url: String,

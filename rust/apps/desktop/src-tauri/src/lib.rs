@@ -126,6 +126,10 @@ fn list_windows() -> Result<Vec<WindowInfo>, String> {
             Ok(id) => id,
             Err(_) => continue,
         };
+        // Do not offer the Game2Text window itself as a capture source.
+        if window.pid().ok() == Some(std::process::id()) {
+            continue;
+        }
         let title = window.title().unwrap_or_default().trim().to_string();
         let app_name = window.app_name().unwrap_or_default();
         let width = window.width().unwrap_or(0);

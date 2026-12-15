@@ -2,7 +2,7 @@ use std::{
     io::Cursor,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     thread,
     time::Duration,
@@ -12,13 +12,34 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use xcap::{
-    image::{DynamicImage, ImageFormat, RgbaImage},
+    image::{imageops::FilterType, DynamicImage, ImageFormat, RgbaImage},
     Monitor, Window,
 };
+use windows_capture::{
+    capture::{CaptureControl, Context, GraphicsCaptureApiHandler},
+    frame::Frame,
+    graphics_capture_api::InternalCaptureControl,
+    settings::{
+        ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+        MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
+    },
+    window::Window as WgcWindow,
+};
 
-#[derive(Default)]
+type CaptureError = Box<dyn std::error::Error + Send + Sync>;
+
 struct CaptureState {
     running: Arc<AtomicBool>,
+    window_control: Mutex<Option<CaptureControl<WgcWindowCapture, CaptureError>>>,
+}
+
+impl Default for CaptureState {
+    fn default() -> Self {
+        Self {
+            running: Arc::new(AtomicBool::new(false)),
+            window_control: Mutex::new(None),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -47,6 +68,84 @@ struct ScreenFrame {
     data_url: String,
     width: u32,
     height: u32,
+}
+
+struct WgcWindowCapture {
+    app: AppHandle,
+    running: Arc<AtomicBool>,
+    scratch: Vec<u8>,
+}
+
+impl GraphicsCaptureApiHandler for WgcWindowCapture {
+    type Flags = (AppHandle, Arc<AtomicBool>);
+    type Error = CaptureError;
+
+    fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            app: ctx.flags.0.clone(),
+            running: Arc::clone(&ctx.flags.1),
+            scratch: Vec::new(),
+        })
+    }
+
+    fn on_frame_arrived(
+        &mut self,
+        frame: &mut Frame<'_>,
+        capture_control: InternalCaptureControl,
+    ) -> Result<(), Self::Error> {
+        if !self.running.load(Ordering::Acquire) {
+            capture_control.stop();
+            return Ok(());
+        }
+
+        let result = (|| -> Result<(), CaptureError> {
+            let width = frame.width();
+            let height = frame.height();
+            let mut buffer = frame.buffer()?;
+            let pixels = buffer.as_nopadding_buffer(&mut self.scratch).to_vec();
+            let image = RgbaImage::from_raw(width, height, pixels)
+                .ok_or("WGC returned an invalid RGBA frame buffer")?;
+
+            // The preview is not the source of truth for later OCR/capture processing.
+            // Downscale only the UI preview to reduce readback, JPEG and event costs.
+            let preview = if width > 1280 {
+                let preview_height = ((height as u64 * 1280) / width as u64).max(1) as u32;
+                xcap::image::imageops::resize(&image, 1280, preview_height, FilterType::Triangle)
+            } else {
+                image
+            };
+
+            let preview_width = preview.width();
+            let preview_height = preview.height();
+            let mut encoded = Cursor::new(Vec::new());
+            DynamicImage::ImageRgba8(preview).write_to(&mut encoded, ImageFormat::Jpeg)?;
+            let payload = ScreenFrame {
+                data_url: format!(
+                    "data:image/jpeg;base64,{}",
+                    BASE64.encode(encoded.into_inner())
+                ),
+                width: preview_width,
+                height: preview_height,
+            };
+
+            self.app.emit("screen-frame", payload)?;
+            Ok(())
+        })();
+
+        if let Err(error) = result {
+            self.running.store(false, Ordering::Release);
+            let _ = self.app.emit("screen-capture-error", error.to_string());
+            capture_control.stop();
+        }
+
+        Ok(())
+    }
+
+    fn on_closed(&mut self) -> Result<(), Self::Error> {
+        self.running.store(false, Ordering::Release);
+        let _ = self.app.emit("screen-share-stopped", ());
+        Ok(())
+    }
 }
 
 fn monitor_by_id(id: u32) -> Result<Monitor, String> {
@@ -126,7 +225,6 @@ fn list_windows() -> Result<Vec<WindowInfo>, String> {
             Ok(id) => id,
             Err(_) => continue,
         };
-        // Do not offer the Game2Text window itself as a capture source.
         if window.pid().ok() == Some(std::process::id()) {
             continue;
         }
@@ -135,7 +233,6 @@ fn list_windows() -> Result<Vec<WindowInfo>, String> {
         let width = window.width().unwrap_or(0);
         let height = window.height().unwrap_or(0);
 
-        // Exclude invisible/utility entries that are not useful capture targets.
         if title.is_empty()
             || width == 0
             || height == 0
@@ -187,11 +284,44 @@ fn start_window_share(
     state: State<'_, CaptureState>,
     window_id: u32,
 ) -> Result<(), String> {
-    window_by_id(window_id)?;
-    start_capture_loop(app, state, move || {
-        let window = window_by_id(window_id)?;
-        encode_window_frame(&window)
-    })
+    // XCap exposes the native HWND as a u32 identifier on Windows. Resolve it once
+    // and keep the resulting WGC capture item/session for the entire share.
+    let target = window_by_id(window_id)?;
+    let wgc_window = WgcWindow::from_raw_hwnd(window_id as usize as *mut std::ffi::c_void);
+    if !wgc_window.is_valid() {
+        return Err(format!("Window {window_id} is no longer a valid capture target"));
+    }
+    drop(target);
+
+    state
+        .running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .map_err(|_| "A screen share is already running".to_string())?;
+
+    let settings = Settings::new(
+        wgc_window,
+        CursorCaptureSettings::Default,
+        DrawBorderSettings::Default,
+        SecondaryWindowSettings::Default,
+        MinimumUpdateIntervalSettings::Custom(Duration::from_millis(16)),
+        DirtyRegionSettings::Default,
+        ColorFormat::Rgba8,
+        (app, Arc::clone(&state.running)),
+    );
+
+    match WgcWindowCapture::start_free_threaded(settings) {
+        Ok(control) => {
+            *state
+                .window_control
+                .lock()
+                .map_err(|_| "Capture control lock was poisoned".to_string())? = Some(control);
+            Ok(())
+        }
+        Err(error) => {
+            state.running.store(false, Ordering::Release);
+            Err(format!("Could not start Windows Graphics Capture: {error}"))
+        }
+    }
 }
 
 fn start_capture_loop<F>(
@@ -231,8 +361,21 @@ where
 }
 
 #[tauri::command]
-fn stop_screen_share(state: State<'_, CaptureState>) {
-    state.running.store(false, Ordering::SeqCst);
+fn stop_screen_share(state: State<'_, CaptureState>) -> Result<(), String> {
+    state.running.store(false, Ordering::Release);
+    let control = state
+        .window_control
+        .lock()
+        .map_err(|_| "Capture control lock was poisoned".to_string())?
+        .take();
+
+    if let Some(control) = control {
+        control
+            .stop()
+            .map_err(|error| format!("Could not stop Windows Graphics Capture: {error}"))?;
+    }
+
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

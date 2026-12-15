@@ -34,7 +34,7 @@ npm install
 npm run tauri dev
 ```
 
-Select a display in the **Display** dropdown. **Capture still** takes one screenshot and displays it in the preview. **Start screen share** continuously captures the selected monitor and updates the preview; click **Stop screen share** to stop. The initial preview is capped at approximately 4 FPS to keep CPU and event traffic modest.
+Choose **Application window** to select a visible app window (for example, a game or Chrome window), or choose **Entire display** to capture a monitor. **Capture still** takes one screenshot. **Start capture** continuously updates the preview; click **Stop capture** to stop. The initial preview is capped at approximately 4 FPS to keep CPU and event traffic modest. Use **Refresh** after opening or closing windows.
 
 The first run downloads and compiles Rust dependencies, so it can take a few minutes. Stop the app with `Ctrl+C`.
 

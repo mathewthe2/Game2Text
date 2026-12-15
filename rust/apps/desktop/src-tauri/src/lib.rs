@@ -287,7 +287,7 @@ fn start_window_share(
     app: AppHandle,
     state: State<'_, CaptureState>,
     window_id: u32,
-) -> Result<(), String> {
+) -> Result<String, String> {
     #[cfg(windows)]
     {
         // XCap exposes the native HWND as a u32 identifier on Windows. Resolve the
@@ -332,18 +332,17 @@ fn start_window_share(
                     .window_control
                     .lock()
                     .map_err(|_| "Capture control lock was poisoned".to_string())? = Some(control);
-                Ok(())
+                Ok("Live application-window preview is running with Windows Graphics Capture.".to_string())
             }
             Err(error) => {
                 state.running.store(false, Ordering::Release);
-                let warning = format!(
-                    "Windows Graphics Capture could not start ({error}); falling back to slower XCap window capture."
-                );
-                let _ = app.emit("screen-capture-warning", warning);
                 start_capture_loop(app, state, move || {
                     let window = window_by_id(window_id)?;
                     encode_window_frame(&window)
-                })
+                })?;
+                Ok(format!(
+                    "Windows Graphics Capture could not start ({error}); using slower XCap window capture."
+                ))
             }
         }
     }
@@ -354,7 +353,8 @@ fn start_window_share(
         start_capture_loop(app, state, move || {
             let window = window_by_id(window_id)?;
             encode_window_frame(&window)
-        })
+        })?;
+        Ok("Live application-window preview is running with XCap.".to_string())
     }
 }
 

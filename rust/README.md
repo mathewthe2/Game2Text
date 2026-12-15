@@ -1,10 +1,16 @@
 # Game2Text Rust rewrite (Windows-first)
 
-This folder contains the new Rust + Tauri + React implementation. It is intentionally separate from the existing Python application while the rewrite is underway. The legacy application remains unchanged and is still the production implementation.
+This folder contains the new Rust + Tauri + React implementation. It is intentionally separate from the existing Python application while the rewrite is underway. The legacy application remains unchanged.
 
 ## Current status
 
-Foundation only: Tauri 2 desktop shell, React + TypeScript + Vite frontend, a Rust backend command invoked from the UI, and a Cargo workspace. OCR, screen capture, Textractor, dictionaries, translation, Anki, and legacy configuration migration are not implemented yet.
+The desktop shell now includes a Windows-first display capture prototype:
+- Enumerate connected monitors and select one.
+- Capture a still screenshot.
+- Start/stop a live preview in the application window (about 4 frames per second).
+- Capture is performed locally by Rust and JPEG frames are emitted to the React UI. No screen data is uploaded.
+
+OCR, game/window selection, region selection, Textractor, dictionaries, translation, Anki, and legacy configuration migration are not implemented yet. This prototype captures a full monitor, not an individual application window or a selectable rectangle.
 
 ## Windows development prerequisites
 
@@ -23,20 +29,14 @@ Open a new PowerShell window after installing prerequisites.
 From the repository root:
 
 ```powershell
-cd rust
-rustup show
-rustc --version
-node --version
-npm --version
-
-cd apps/desktop
+cd rust/apps/desktop
 npm install
 npm run tauri dev
 ```
 
-The first run downloads and compiles Rust dependencies, so it can take a few minutes. A Game2Text desktop window should open. It displays a status panel and a **Test Rust backend** button. Clicking the button calls the Rust `ping` Tauri command and displays its response.
+Select a display in the **Display** dropdown. **Capture still** takes one screenshot and displays it in the preview. **Start screen share** continuously captures the selected monitor and updates the preview; click **Stop screen share** to stop. The initial preview is capped at approximately 4 FPS to keep CPU and event traffic modest.
 
-Leave PowerShell open while developing. Stop the app with `Ctrl+C`.
+The first run downloads and compiles Rust dependencies, so it can take a few minutes. Stop the app with `Ctrl+C`.
 
 ## Build a Windows application bundle
 
@@ -45,8 +45,6 @@ From `rust/apps/desktop`:
 ```powershell
 npm run tauri build
 ```
-
-Generated bundles are placed under `src-tauri/target/release/bundle` (the installer format depends on the available Windows tooling).
 
 ## Useful checks
 
@@ -78,15 +76,14 @@ rust/
       Cargo.toml
       build.rs
       tauri.conf.json
-      icons/icon.ico     # Windows executable/resource icon
+      icons/icon.ico
       capabilities/
-      src/               # Rust desktop entry point and commands
+      src/               # Rust desktop entry point, capture and commands
 ```
 
 ## Design direction
 
 - Keep shared application logic in Rust crates as the rewrite grows.
-- Put Windows APIs and Windows-only dependencies behind platform-specific modules/crates.
+- Keep Windows-specific implementation behind platform-specific modules/crates as platform support expands.
 - Keep React responsible for presentation and interaction, with typed Tauri commands/events as the boundary.
-- Preserve the existing UI's appearance and behavior; this starter does not replace or modify the legacy UI yet.
-- Do not add Python as a runtime dependency to the new application. External tools such as Textractor or Tesseract may remain managed dependencies where appropriate.
+- Do not add Python as a runtime dependency to the new application.

@@ -110,11 +110,13 @@ impl GraphicsCaptureApiHandler for WgcWindowCapture {
             let image = RgbaImage::from_raw(width, height, pixels)
                 .ok_or("WGC returned an invalid RGBA frame buffer")?;
 
-            // The preview is not the source of truth for later OCR/capture processing.
-            // Downscale only the UI preview to reduce readback, JPEG and event costs.
-            let preview = if width > 1280 {
-                let preview_height = ((height as u64 * 1280) / width as u64).max(1) as u32;
-                xcap::image::imageops::resize(&image, 1280, preview_height, FilterType::Triangle)
+            // This is a UI preview, not the source image for OCR. Keep the event payload
+            // small enough that the WebView can consume frames without building a
+            // queue of stale screenshots behind the live capture.
+            const PREVIEW_MAX_WIDTH: u32 = 960;
+            let preview = if width > PREVIEW_MAX_WIDTH {
+                let preview_height = ((height as u64 * PREVIEW_MAX_WIDTH as u64) / width as u64).max(1) as u32;
+                xcap::image::imageops::resize(&image, PREVIEW_MAX_WIDTH, preview_height, FilterType::Triangle)
             } else {
                 image
             };
@@ -320,7 +322,9 @@ fn start_window_share(
             CursorCaptureSettings::Default,
             DrawBorderSettings::Default,
             SecondaryWindowSettings::Default,
-            MinimumUpdateIntervalSettings::Custom(Duration::from_millis(33)),
+            // JPEG + base64 + Tauri event delivery is relatively expensive. A 10 FPS
+            // preview avoids flooding the WebView with frames it cannot display.
+            MinimumUpdateIntervalSettings::Custom(Duration::from_millis(100)),
             DirtyRegionSettings::Default,
             ColorFormat::Rgba8,
             (app.clone(), Arc::clone(&state.running)),

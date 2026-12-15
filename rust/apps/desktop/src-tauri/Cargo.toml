@@ -1,0 +1,20 @@
+[package]
+name = "game2text-desktop"
+version = "0.1.0"
+description = "Game2Text Rust desktop application"
+authors = ["Game2Text contributors"]
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "game2text_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }

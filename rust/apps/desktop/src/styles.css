@@ -1,0 +1,29 @@
+:root {
+  font-family: Inter, "Segoe UI", sans-serif;
+  color: #202124;
+  background: #f3f4f6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button {
+  border: 0; border-radius: 6px; padding: 11px 18px;
+  color: #fff; background: #3f51b5; font: inherit; font-weight: 600; cursor: pointer;
+}
+button:hover:not(:disabled) { background: #35469f; }
+button:disabled { opacity: .65; cursor: wait; }
+.app-shell { display: grid; min-height: 100vh; place-items: center; padding: 32px; }
+.panel {
+  width: min(100%, 560px); padding: 36px; border: 1px solid #e0e2e7;
+  border-radius: 12px; background: #fff; box-shadow: 0 12px 36px rgb(25 35 55 / 8%);
+}
+.eyebrow { color: #5c6bc0; font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+h1 { margin: 12px 0; font-size: 32px; }
+.intro { color: #5f6368; line-height: 1.6; }
+.status {
+  display: flex; align-items: flex-start; gap: 10px; margin: 24px 0;
+  padding: 14px; border-radius: 8px; background: #f5f6fa; color: #3c4043; line-height: 1.5;
+}
+.status-dot { flex: 0 0 9px; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: #43a047; }
+.footnote { margin: 20px 0 0; color: #80868b; font-size: 12px; line-height: 1.5; }

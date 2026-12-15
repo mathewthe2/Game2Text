@@ -398,9 +398,8 @@ fn stop_screen_share(state: State<'_, CaptureState>) -> Result<(), String> {
         .map_err(|_| "Capture control lock was poisoned".to_string())?
         .take()
     {
-        control
-            .stop()
-            .map_err(|error| format!("Could not stop Windows Graphics Capture: {error}"))?;
+        // The source may already have closed and ended its capture thread.
+        let _ = control.stop();
     }
 
     Ok(())
